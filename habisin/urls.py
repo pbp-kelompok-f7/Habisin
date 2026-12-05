@@ -17,6 +17,8 @@ urlpatterns = [
     path("api/auth/", include("authentication.api_urls")),
     path("api/fridge/", include("fridge.api_urls")),
     path("api/meals-planner/", include("meals_planner.api_urls")),
+    path("api/discovery/", include("discovery.api_urls")),
+    path("api/bookmarks/", include("bookmarks.api_urls")),
 ]
 
 if settings.DEBUG:
