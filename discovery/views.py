@@ -183,21 +183,44 @@ def show_discovery(request):
     return render(request, "discovery/index.html", {"fridge_ingredients": _fridge_ingredients(request.user)})
 
 
-@api_login_required
-def recipes_api(request):
-    query = request.GET.get("q", "").strip()
-    ingredients = [i.strip() for i in request.GET.getlist("ingredient") if i.strip()][:MAX_INGREDIENTS]
-    fridge_names = _fridge_ingredients(request.user)
-    data = _search_recipes(query, ingredients, request.GET.get("page"), fridge_names)
+def _user_recipe_search(user, query, ingredients, page_number):
+    data = _search_recipes(query, ingredients, page_number, _fridge_ingredients(user))
 
     # Satu query untuk menandai resep yang sudah disimpan di kategori mana pun
     saved_ids = set(
-        SavedRecipe.objects.filter(category__user=request.user, recipe_id__in=[r["id"] for r in data["recipes"]])
+        SavedRecipe.objects.filter(category__user=user, recipe_id__in=[r["id"] for r in data["recipes"]])
         .values_list("recipe_id", flat=True)
     )
     for recipe in data["recipes"]:
         recipe["bookmarked"] = int(recipe["id"]) in saved_ids
-    return JsonResponse(data)
+    return data
+
+
+@api_login_required
+def recipes_api(request):
+    query = request.GET.get("q", "").strip()
+    ingredients = [i.strip() for i in request.GET.getlist("ingredient") if i.strip()][:MAX_INGREDIENTS]
+    return JsonResponse(_user_recipe_search(request.user, query, ingredients, request.GET.get("page")))
+
+
+def _recipe_detail_data(meal, user):
+    recipe_id = meal["idMeal"]
+    ingredients = [_capitalize_words(i) for i in _extract_ingredients(meal)]
+    logged_in = user.is_authenticated
+    return {
+        "id": recipe_id,
+        "name": _capitalize_words(meal["strMeal"]),
+        "image": meal["strMealThumb"],
+        "ingredients": ingredients,
+        "ingredient_count": len(ingredients),
+        "ingredient_measures": _extract_ingredient_measures(meal),
+        "instructions": _extract_instructions(meal),
+        "fridge": _fridge_comparison(ingredients, user) if logged_in else None,
+        "bookmarked": logged_in and SavedRecipe.objects.filter(category__user=user, recipe_id=recipe_id).exists(),
+        "in_saved_meals": logged_in and SavedMeal.objects.filter(
+            user=user, status="SAVED", recipe_id=recipe_id
+        ).exists(),
+    }
 
 
 def show_recipe_detail(request, recipe_id):
@@ -205,25 +228,7 @@ def show_recipe_detail(request, recipe_id):
     if not meal:
         raise Http404("Resep tidak ditemukan")
 
-    ingredients = [_capitalize_words(i) for i in _extract_ingredients(meal)]
-    context = {
-        "recipe_id": recipe_id,
-        "fridge": _fridge_comparison(ingredients, request.user) if request.user.is_authenticated else None,
-        "recipe": {
-            "id": meal["idMeal"],
-            "name": _capitalize_words(meal["strMeal"]),
-            "image": meal["strMealThumb"],
-            "ingredients": ingredients,
-            "ingredient_count": len(ingredients),
-            "ingredient_measures": _extract_ingredient_measures(meal),
-            "instructions": _extract_instructions(meal),
-            "bookmarked": request.user.is_authenticated and SavedRecipe.objects.filter(
-                category__user=request.user, recipe_id=recipe_id
-            ).exists(),
-            "in_saved_meals": request.user.is_authenticated and SavedMeal.objects.filter(
-                user=request.user, status="SAVED", recipe_id=recipe_id
-            ).exists(),
-        },
-    }
+    recipe = _recipe_detail_data(meal, request.user)
+    context = {"recipe_id": recipe_id, "fridge": recipe.pop("fridge"), "recipe": recipe}
     context.update(comment_section_context(request, recipe_id))
     return render(request, "discovery/recipe_detail.html", context)

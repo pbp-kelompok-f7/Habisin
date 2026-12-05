@@ -1,7 +1,6 @@
 {# Dialog pilih kategori bookmark; hanya bisa ditutup lewat Batal atau Simpan, daftar kategorinya diisi discovery.js #}
 <dialog id="bookmark-dialog" aria-labelledby="bookmark-dialog-title" closedby="none"
-        data-categories-url="{% url 'bookmarks:recipe_categories' 0 %}"
-        data-save-url="{% url 'bookmarks:recipe_save' 0 %}"
+        data-categories-url="{% url 'bookmarks_api:recipe-categories' 0 %}"
         data-csrf="{{ csrf_token }}"
         class="m-auto w-[min(92vw,28rem)] rounded-3xl bg-background-white p-0 text-brand-green-dark shadow-md backdrop:bg-black/40">
   <form class="p-6" novalidate>

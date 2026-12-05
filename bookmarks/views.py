@@ -29,17 +29,21 @@ def _serialize_saved_recipe(saved):
     }
 
 
-def _search_saved_recipes(category, query, page_number):
+def filter_saved_recipes(category, query):
     recipes = list(category.recipes.all())
-    if query:
-        # Cocokkan nama resep atau salah satu bahannya; difilter di Python karena icontains pada
-        # JSONField di SQLite membandingkan teks JSON yang sudah di-escape
-        needle = query.casefold()
-        recipes = [
-            r for r in recipes
-            if needle in r.name.casefold() or any(needle in i.casefold() for i in r.ingredients)
-        ]
-    page_obj, page_meta = _paginate(recipes, page_number)
+    if not query:
+        return recipes
+    # Cocokkan nama resep atau salah satu bahannya; difilter di Python karena icontains pada
+    # JSONField di SQLite membandingkan teks JSON yang sudah di-escape
+    needle = query.casefold()
+    return [
+        r for r in recipes
+        if needle in r.name.casefold() or any(needle in i.casefold() for i in r.ingredients)
+    ]
+
+
+def _search_saved_recipes(category, query, page_number):
+    page_obj, page_meta = _paginate(filter_saved_recipes(category, query), page_number)
     return {
         "query": query,
         **page_meta,
@@ -164,6 +168,40 @@ def recipe_categories(request, recipe_id):
     return JsonResponse({"categories": categories})
 
 
+def _recipe_snapshot(saved, recipe_id):
+    existing = saved.first()
+    if existing:
+        return {"name": existing.name, "image": existing.image, "ingredients": existing.ingredients}
+    meal = _lookup_meal(recipe_id)
+    if not meal:
+        return None
+    return {
+        "name": _capitalize_words(meal["strMeal"]),
+        "image": meal["strMealThumb"],
+        "ingredients": [_capitalize_words(i) for i in _extract_ingredients(meal)],
+    }
+
+
+def set_recipe_categories(user, recipe_id, category_ids):
+    wanted_ids = set(Category.objects.filter(user=user, pk__in=category_ids).values_list("id", flat=True))
+    saved = SavedRecipe.objects.filter(category__user=user, recipe_id=recipe_id)
+    to_add = wanted_ids - set(saved.values_list("category_id", flat=True))
+
+    snapshot = None
+    if to_add:
+        snapshot = _recipe_snapshot(saved, recipe_id)
+        if snapshot is None:
+            return None
+
+    with transaction.atomic():
+        saved.exclude(category_id__in=wanted_ids).delete()
+        SavedRecipe.objects.bulk_create(
+            [SavedRecipe(category_id=pk, recipe_id=recipe_id, **snapshot) for pk in to_add],
+            ignore_conflicts=True,
+        )
+    return bool(wanted_ids)
+
+
 @require_POST
 @api_login_required
 def recipe_save(request, recipe_id):
@@ -172,32 +210,7 @@ def recipe_save(request, recipe_id):
     if not isinstance(raw_ids, list):
         return JsonResponse({"error": "Invalid data."}, status=400)
 
-    wanted = Category.objects.filter(user=request.user, pk__in=[i for i in raw_ids if isinstance(i, int)])
-    wanted_ids = set(wanted.values_list("id", flat=True))
-    saved = SavedRecipe.objects.filter(category__user=request.user, recipe_id=recipe_id)
-    existing_ids = set(saved.values_list("category_id", flat=True))
-    to_add = wanted_ids - existing_ids
-
-    snapshot = None
-    if to_add:
-        existing = saved.first()
-        if existing:
-            snapshot = {"name": existing.name, "image": existing.image, "ingredients": existing.ingredients}
-        else:
-            meal = _lookup_meal(recipe_id)
-            if not meal:
-                return JsonResponse({"error": "Recipe not found."}, status=404)
-            snapshot = {
-                "name": _capitalize_words(meal["strMeal"]),
-                "image": meal["strMealThumb"],
-                "ingredients": [_capitalize_words(i) for i in _extract_ingredients(meal)],
-            }
-
-    with transaction.atomic():
-        saved.exclude(category_id__in=wanted_ids).delete()
-        SavedRecipe.objects.bulk_create(
-            [SavedRecipe(category_id=pk, recipe_id=recipe_id, **snapshot) for pk in to_add],
-            ignore_conflicts=True,
-        )
-
-    return JsonResponse({"bookmarked": bool(wanted_ids)})
+    bookmarked = set_recipe_categories(request.user, recipe_id, [i for i in raw_ids if isinstance(i, int)])
+    if bookmarked is None:
+        return JsonResponse({"error": "Recipe not found."}, status=404)
+    return JsonResponse({"bookmarked": bookmarked})

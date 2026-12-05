@@ -12,11 +12,10 @@
       data-csrf="{{ csrf_token }}"
       data-selected-category="{{ selected_category.id }}"
       data-default-category="{{ default_category.id }}"
-      data-create-url="{% url 'bookmarks:category_create' %}"
-      data-rename-url="{% url 'bookmarks:category_rename' 0 %}"
-      data-delete-url="{% url 'bookmarks:category_delete' 0 %}"
-      data-remove-recipe-url="{% url 'bookmarks:category_recipe_delete' 0 1 %}"
-      data-recipes-url="{% url 'bookmarks:category_recipes' 0 %}"
+      data-categories-url="{% url 'bookmarks_api:category-list' %}"
+      data-category-url="{% url 'bookmarks_api:category-detail' 0 %}"
+      data-remove-recipe-url="{% url 'bookmarks_api:category-recipe-detail' 0 1 %}"
+      data-recipes-url="{% url 'bookmarks_api:category-recipes' 0 %}"
       data-detail-url="{% url 'discovery:show_recipe_detail' 0 %}">
   <h1 class="md:text-900 text-left">Bookmarks</h1>
   <span class="mb-8">Recipes you saved, organized by your categories.</span>

@@ -15,7 +15,7 @@
     <form id="recipe-search"
           class="relative flex flex-row"
           role="search"
-          data-api-url="{% url 'discovery:recipes_api' %}"
+          data-api-url="{% url 'discovery_api:recipe-list' %}"
           data-detail-url="{% url 'discovery:show_recipe_detail' 0 %}">
       <svg class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input type="search"
