@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from .models import PlannedMeal
 from .public_recipes import PREVIEW_SNAPSHOT
 from .serializers import MenuSerializer, PublicRecipeSerializer
-from .services import mealdb_choice, parse_week, preview_recipes, set_meal, week_start, week_state
+from .services import mealdb_choice, parse_week, preview_recipes, saved_choices, set_meal, week_start, week_state
 from .views import planner_today
 
 
@@ -49,6 +49,12 @@ def checked_week(value):
 class PrivatePlannerAPIView(APIView):
     authentication_classes = [TokenAuthentication, SessionAuthentication, BasicAuthentication]
     permission_classes = [IsAuthenticated]
+
+
+class SavedRecipesAPIView(PrivatePlannerAPIView):
+    def get(self, request):
+        recipes = PublicRecipeSerializer(saved_choices(request.user), many=True)
+        return Response({"recipes": recipes.data})
 
 
 class WeekAPIView(PrivatePlannerAPIView):
