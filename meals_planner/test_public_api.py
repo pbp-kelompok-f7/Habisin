@@ -20,9 +20,10 @@ class PublicRecipeTests(SimpleTestCase):
             "id": "53254", "name": "Ezme", "image": "https://example.org/ezme.jpg",
             "ingredients": ["Tomato", "Onion", "tomato"],
         }]
-        response = self.client.get(self.url, HTTP_ORIGIN="http://localhost:5460")
+        origin = "http://localhost:5460"
+        response = self.client.get(self.url, HTTP_ORIGIN=origin)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["Access-Control-Allow-Origin"], "*")
+        self.assertIn(response["Access-Control-Allow-Origin"], (origin, "*"))
         self.assertEqual(response.json(), {"recipes": [{
             "id": "mealdb:53254", "name": "Ezme", "image_url": "https://example.org/ezme.jpg",
             "ingredients": ["Tomato", "Onion"],

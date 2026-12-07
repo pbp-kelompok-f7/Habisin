@@ -3,6 +3,7 @@ from datetime import date
 from django.core.cache import cache
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
+from rest_framework.authentication import BasicAuthentication, SessionAuthentication, TokenAuthentication
 from rest_framework.decorators import (
     api_view, authentication_classes, permission_classes, renderer_classes,
 )
@@ -45,19 +46,19 @@ def checked_week(value):
 
 
 @method_decorator(never_cache, name="dispatch")
-class WeekAPIView(APIView):
+class PrivatePlannerAPIView(APIView):
+    authentication_classes = [TokenAuthentication, SessionAuthentication, BasicAuthentication]
     permission_classes = [IsAuthenticated]
 
+
+class WeekAPIView(PrivatePlannerAPIView):
     def get(self, request):
         today = planner_today()
         week = checked_week(request.query_params.get("week", week_start(today).isoformat()))
         return Response(week_state(request.user, week, today))
 
 
-@method_decorator(never_cache, name="dispatch")
-class MenuAPIView(APIView):
-    permission_classes = [IsAuthenticated]
-
+class MenuAPIView(PrivatePlannerAPIView):
     def put(self, request, meal_date, slot):
         data = MenuSerializer(data=request.data)
         data.is_valid(raise_exception=True)
