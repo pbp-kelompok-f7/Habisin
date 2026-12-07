@@ -6,6 +6,9 @@ from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
+from bookmarks.models import default_category
+from saved_meals.models import SavedMeal
+
 from .models import PlannedMeal
 
 
@@ -36,10 +39,34 @@ class MobilePlannerTests(TestCase):
 
     def test_private_endpoints_require_authentication(self):
         guest = APIClient()
+        self.assertEqual(guest.get(reverse("planner_api:saved_recipes")).status_code, 401)
         self.assertEqual(self.week(guest).status_code, 401)
         self.assertEqual(guest.put(self.slot_url(), {"recipe": "mealdb:52772"}, format="json").status_code, 401)
         self.assertEqual(guest.delete(self.slot_url()).status_code, 401)
         self.assertFalse(PlannedMeal.objects.exists())
+
+    def test_token_can_read_only_its_own_saved_meals_and_bookmarks(self):
+        image = "https://example.org/soup.jpg"
+        meal = SavedMeal.objects.create(
+            user=self.owner, recipe_id=52772, recipe_name="Soup", image_url=image,
+            ingredients="Carrot, Onion", notes="Private notes",
+        )
+        owner_bookmarks = default_category(self.owner).recipes
+        owner_bookmarks.create(recipe_id=52772, name="Duplicate bookmark", image=image)
+        owner_bookmarks.create(recipe_id=52977, name="Corba", image=image, ingredients=["Lentils"])
+        SavedMeal.objects.create(user=self.owner, recipe_id=53000, recipe_name="Finished", status="HISTORY")
+
+        url = reverse("planner_api:saved_recipes")
+        owner = self.authenticated(self.owner)
+        response = owner.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn("private", response.headers["Cache-Control"])
+        self.assertEqual(response.json(), {"recipes": [
+            {"id": "mealdb:52772", "name": meal.recipe_name, "ingredients": ["Carrot", "Onion"], "image_url": image},
+            {"id": "mealdb:52977", "name": "Corba", "ingredients": ["Lentils"], "image_url": image},
+        ]})
+        self.assertEqual(self.authenticated(self.neighbor).get(url).json(), {"recipes": []})
 
     def test_registered_catalogue_urls_share_the_public_response(self):
         # Seed the actual public cache without contacting the external recipe service.
