@@ -1,3 +1,4 @@
+from rest_framework.authentication import TokenAuthentication
 from rest_framework.authtoken.models import Token
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -51,6 +52,7 @@ class LoginAPIView(APIView):
 
 
 class LogoutAPIView(APIView):
+    authentication_classes = (TokenAuthentication, *APIView.authentication_classes)
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
