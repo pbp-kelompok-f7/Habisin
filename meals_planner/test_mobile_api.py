@@ -80,6 +80,39 @@ class MobilePlannerTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json(), {"recipes": [recipe]})
 
+    @patch("bookmarks.views._lookup_meal")
+    def test_bookmark_saved_on_mobile_is_available_to_its_owner_in_planner(self, lookup):
+        lookup.return_value = {
+            "strMeal": "teriyaki chicken", "strMealThumb": "https://example.org/chicken.jpg",
+            "strIngredient1": "chicken",
+        }
+        owner = self.authenticated(self.owner)
+        categories = owner.get(reverse("bookmarks_api:category-list"))
+        self.assertEqual(categories.status_code, 200)
+        category_id = next(category["id"] for category in categories.json() if category["is_default"])
+        selections = reverse("bookmarks_api:recipe-categories", args=[52772])
+        saved = owner.put(selections, {"category_ids": [category_id]}, format="json")
+        self.assertEqual(saved.status_code, 200)
+        self.assertTrue(saved.json()["bookmarked"])
+
+        saved_recipes = reverse("planner_api:saved_recipes")
+        owner = self.authenticated(self.owner)
+        recipe, = owner.get(saved_recipes).json()["recipes"]
+        self.assertEqual((recipe["id"], recipe["name"]), ("mealdb:52772", "Teriyaki Chicken"))
+        self.assertTrue(owner.get(selections).json()[0]["selected"])
+        with patch("meals_planner.services.mealdb_recipe", return_value=recipe):
+            scheduled = owner.put(self.slot_url(), {"recipe": recipe["id"]}, format="json")
+        self.assertEqual(scheduled.status_code, 200)
+        self.assertEqual(self.week(owner).json()["recipes"][0]["name"], recipe["name"])
+
+        neighbor = self.authenticated(self.neighbor)
+        self.assertEqual(neighbor.get(saved_recipes).json()["recipes"], [])
+        self.assertFalse(neighbor.get(selections).json()[0]["selected"])
+        self.assertEqual(self.week(neighbor).json()["total"], 0)
+        self.assertFalse(owner.put(selections, {"category_ids": []}, format="json").json()["bookmarked"])
+        self.assertEqual(owner.get(saved_recipes).json()["recipes"], [])
+        self.assertEqual(self.week(owner).json()["total"], 1)
+
     def test_default_week_and_invalid_dates(self):
         client = self.authenticated(self.owner)
         week_url = reverse("planner_api:week")

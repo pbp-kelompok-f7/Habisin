@@ -1,8 +1,10 @@
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.authentication import TokenAuthentication
+from rest_framework.decorators import api_view, authentication_classes
 from rest_framework.response import Response
+from rest_framework.settings import api_settings
 
 from bookmarks.models import Category, SavedRecipe, default_category
 from bookmarks.serializers import (
@@ -15,6 +17,8 @@ from bookmarks.serializers import (
 from bookmarks.views import filter_saved_recipes, set_recipe_categories
 from discovery.views import _paginate
 
+BOOKMARK_AUTHENTICATION = (*api_settings.DEFAULT_AUTHENTICATION_CLASSES, TokenAuthentication)
+
 
 def _user_category(request, pk):
     queryset = Category.objects.filter(user=request.user).annotate(recipe_count=Count("recipes"))
@@ -22,6 +26,7 @@ def _user_category(request, pk):
 
 
 @api_view(["GET", "HEAD", "POST"])
+@authentication_classes(BOOKMARK_AUTHENTICATION)
 def category_list(request):
     if request.method in ("GET", "HEAD"):
         default_category(request.user)
@@ -35,6 +40,7 @@ def category_list(request):
 
 
 @api_view(["GET", "HEAD", "PUT", "PATCH", "DELETE"])
+@authentication_classes(BOOKMARK_AUTHENTICATION)
 def category_detail(request, pk):
     category = _user_category(request, pk)
     if request.method in ("GET", "HEAD"):
@@ -56,6 +62,7 @@ def category_detail(request, pk):
 
 
 @api_view(["GET", "HEAD"])
+@authentication_classes(BOOKMARK_AUTHENTICATION)
 def category_recipes(request, pk):
     category = _user_category(request, pk)
     params = CategoryRecipeSearchSerializer(data=request.query_params)
@@ -71,6 +78,7 @@ def category_recipes(request, pk):
 
 
 @api_view(["DELETE"])
+@authentication_classes(BOOKMARK_AUTHENTICATION)
 def category_recipe_detail(request, pk, recipe_id):
     category = _user_category(request, pk)
     get_object_or_404(SavedRecipe, category=category, recipe_id=recipe_id).delete()
@@ -78,6 +86,7 @@ def category_recipe_detail(request, pk, recipe_id):
 
 
 @api_view(["GET", "HEAD", "PUT"])
+@authentication_classes(BOOKMARK_AUTHENTICATION)
 def recipe_categories(request, recipe_id):
     if request.method == "PUT":
         serializer = RecipeSaveSerializer(data=request.data)
