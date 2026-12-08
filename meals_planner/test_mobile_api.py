@@ -7,6 +7,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from bookmarks.models import default_category
+from fridge.models import InventoryItem
 from saved_meals.models import SavedMeal
 
 from .models import PlannedMeal
@@ -44,6 +45,23 @@ class MobilePlannerTests(TestCase):
         self.assertEqual(guest.put(self.slot_url(), {"recipe": "mealdb:52772"}, format="json").status_code, 401)
         self.assertEqual(guest.delete(self.slot_url()).status_code, 401)
         self.assertFalse(PlannedMeal.objects.exists())
+
+    def test_weekly_shopping_list_excludes_only_this_accounts_stock(self):
+        PlannedMeal.objects.create(
+            user=self.owner, date=self.meal_date, slot="lunch", recipe_name="Chicken stew",
+            source="mealdb", source_key="mealdb:10", minutes=0,
+            ingredients=["Chicken Breast", "Eggplant", "Rice"], ingredients_known=True,
+        )
+        InventoryItem.objects.create(user=self.owner, name="chicken", amount=1)
+        InventoryItem.objects.create(user=self.owner, name="Egg", amount=1)
+        InventoryItem.objects.create(user=self.neighbor, name="Rice", amount=2)
+        owner = self.authenticated(self.owner)
+        week = self.week(owner).json()
+        self.assertEqual(week["ingredients"], ["Chicken Breast", "Eggplant", "Rice"])
+        self.assertEqual(week["shopping_ingredients"], ["Eggplant", "Rice"])
+        self.assertEqual(self.week(self.authenticated(self.neighbor)).json()["shopping_ingredients"], [])
+        InventoryItem.objects.create(user=self.owner, name="Rice", amount=1)
+        self.assertEqual(self.week(owner).json()["shopping_ingredients"], ["Eggplant"])
 
     def test_token_can_read_only_its_own_saved_meals_and_bookmarks(self):
         image = "https://example.org/soup.jpg"

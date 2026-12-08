@@ -10,7 +10,9 @@ from bookmarks.models import SavedRecipe
 from discovery.views import (
     _capitalize_words as capitalize_words,
     _extract_ingredients as extract_ingredients,
+    _fridge_ingredients as fridge_ingredients,
     _lookup_meal as lookup_meal,
+    _missing_ingredients as missing_ingredients,
     _preview_recipes as preview_recipes,
     _search_recipes as search_recipes,
 )
@@ -168,6 +170,7 @@ def week_state(user, week, today):
         "counts": counts,
         "total": len(planned),
         "ingredients": ingredients,
+        "shopping_ingredients": missing_ingredients(ingredients, fridge_ingredients(user)) if ingredients else [],
         "missing_ingredients": sum(not meal.ingredients_known for meal in planned),
         "recipes": [planned_recipe(meal) for meal in planned],
     }
