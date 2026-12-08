@@ -3,7 +3,7 @@ from unittest.mock import patch
 from django.contrib.auth.models import User
 from django.urls import reverse
 from rest_framework import status
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 
 from bookmarks.models import default_category
 from fridge.models import InventoryItem
@@ -27,6 +27,29 @@ def fake_mealdb(endpoint, **params):
     if endpoint == "lookup.php":
         return {"meals": [{**MEAL, "idMeal": params["i"]}]}
     return {}
+
+
+class MobileDiscoveryAPITest(APITestCase):
+    @patch("discovery.views._fetch_json", side_effect=fake_mealdb)
+    def test_login_token_personalizes_search_and_detail_without_a_session(self, _):
+        user = User.objects.create_user("budi", "budi@example.org", "test-password")
+        InventoryItem.objects.create(user=user, name="Water", amount=1, unit="l", place="fridge")
+        default_category(user).recipes.create(recipe_id=1, name="Meal 1", image="https://img/1.jpg")
+        login = self.client.post("/api/auth/login/", {"email": user.email, "password": "test-password"}, format="json")
+        self.assertEqual(login.status_code, status.HTTP_200_OK)
+        mobile = APIClient()
+        mobile.credentials(HTTP_AUTHORIZATION=f"Token {login.data['token']}")
+
+        search = mobile.get(reverse("discovery_api:recipe-list"), {"q": "chicken"})
+        self.assertEqual(search.status_code, status.HTTP_200_OK)
+        recipe = next(item for item in search.data["recipes"] if item["id"] == "1")
+        self.assertTrue(recipe["bookmarked"])
+        self.assertEqual(recipe["missing"], ["Soy Sauce"])
+
+        detail = mobile.get(reverse("discovery_api:recipe-detail", args=[recipe["id"]]))
+        self.assertEqual(detail.status_code, status.HTTP_200_OK)
+        self.assertTrue(detail.data["bookmarked"])
+        self.assertEqual(detail.data["fridge"]["missing"], ["Soy Sauce"])
 
 
 @patch("discovery.views._fetch_json", side_effect=fake_mealdb)
