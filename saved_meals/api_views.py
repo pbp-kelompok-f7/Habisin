@@ -272,6 +272,37 @@ class MarkMealDoneAPIView(APIView):
         saved_meal = get_object_or_404(
             SavedMeal, id=meal_id, status="SAVED", user=request.user
         )
+
+        raw_portions = request.data.get("portions_saved") if hasattr(request, "data") else None
+        if raw_portions is not None:
+            try:
+                new_portions = int(raw_portions)
+            except (TypeError, ValueError):
+                return Response(
+                    {"portions_saved": ["A valid integer is required."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if isinstance(raw_portions, bool) or new_portions < 1:
+                return Response(
+                    {"portions_saved": ["Ensure this value is greater than or equal to 1."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            old_portions = saved_meal.portions_saved or 1
+            if new_portions != old_portions:
+                saved_meal.calories_kcal, saved_meal.protein_grams = scale_nutrition(
+                    saved_meal.calories_kcal,
+                    saved_meal.protein_grams,
+                    old_portions,
+                    new_portions,
+                )
+            saved_meal.portions_saved = new_portions
+            saved_meal.ingredients_saved_kg = round(new_portions * 0.2, 1)
+
+        has_notes = hasattr(request, "data") and "notes" in request.data and request.data.get("notes") is not None
+        notes_value = str(request.data.get("notes", "")).strip() if has_notes else ""
+        if has_notes:
+            saved_meal.notes = notes_value
+
         if saved_meal.recipe_id is not None:
             existing = SavedMeal.objects.filter(
                 status="HISTORY",
@@ -293,6 +324,8 @@ class MarkMealDoneAPIView(APIView):
             )
             existing.protein_grams += saved_meal.protein_grams
             existing.calories_kcal += saved_meal.calories_kcal
+            if has_notes and notes_value:
+                existing.notes = notes_value
             existing.save()
             saved_meal.delete()
             history_meal = existing
