@@ -198,3 +198,4 @@ if not DEBUG:
     CORS_ALLOWED_ORIGINS = [
         "https://risyad-athaya-habisin.pws.cs.ui.ac.id",
     ]
+    CORS_ALLOWED_ORIGIN_REGEXES = [r"^http://(localhost|127\.0\.0\.1):\d+$"]
