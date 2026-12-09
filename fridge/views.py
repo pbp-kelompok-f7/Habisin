@@ -34,6 +34,7 @@ def serialize(item):
         "amount": format_amount(item.amount),
         "unit": item.unit,
         "place": item.place,
+        "expiry_date": item.expiry_date.isoformat() if item.expiry_date else None,
     }
 
 

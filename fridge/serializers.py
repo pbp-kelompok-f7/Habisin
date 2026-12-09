@@ -6,7 +6,7 @@ from .models import InventoryItem
 class InventoryItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = InventoryItem
-        fields = ["id", "name", "amount", "unit", "place"]
+        fields = ["id", "name", "amount", "unit", "place", "expiry_date"]
 
     def validate_name(self, value):
         value = " ".join(value.split())
