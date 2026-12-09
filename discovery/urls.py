@@ -5,6 +5,6 @@ app_name = "discovery"
 
 urlpatterns = [
     path('', show_discovery, name="show_discovery"),
-    path('api/recipes/', recipes_api, name="recipes_api"),
+    path('recipes/', recipes_api, name="recipes_api"),
     path('<int:recipe_id>/', show_recipe_detail, name="show_recipe_detail"),
 ]

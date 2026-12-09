@@ -1,9 +1,9 @@
 // Dialog pilih kategori bookmark untuk tombol [data-bookmark], dipakai di halaman Temukan Resep dan detail resep
 (() => {
   const MESSAGES = {
-    loadingCategories: "Memuat kategori…",
-    bookmarkError: "Gagal menyimpan resep. Coba lagi.",
-    categoriesError: "Gagal memuat kategori. Tutup lalu coba lagi.",
+    loadingCategories: "Loading categories…",
+    bookmarkError: "Failed to save recipe. Try again.",
+    categoriesError: "Failed to load categories. Close and try again.",
   };
 
   // Dialog sengaja tidak bisa ditutup dengan Esc atau klik di luar, hanya lewat Batal/Simpan
@@ -52,10 +52,10 @@
     categoriesController = new AbortController();
     try {
       const url = bookmarkUrl(bookmarkDialog.dataset.categoriesUrl, button.dataset.bookmark);
-      const response = await fetch(url, { signal: categoriesController.signal });
+      const response = await fetch(url, { headers: { Accept: "application/json" }, signal: categoriesController.signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
-      renderCategories(data.categories);
+      renderCategories(data);
       showBookmarkMessage("status", "");
       bookmarkSubmit.disabled = false;
     } catch (error) {
@@ -91,9 +91,9 @@
     showBookmarkMessage("error", "");
     bookmarkSubmit.disabled = true;
     try {
-      const response = await fetch(bookmarkUrl(bookmarkDialog.dataset.saveUrl, button.dataset.bookmark), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRFToken": bookmarkDialog.dataset.csrf },
+      const response = await fetch(bookmarkUrl(bookmarkDialog.dataset.categoriesUrl, button.dataset.bookmark), {
+        method: "PUT",
+        headers: { Accept: "application/json", "Content-Type": "application/json", "X-CSRFToken": bookmarkDialog.dataset.csrf },
         body: JSON.stringify({ category_ids: categoryIds }),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);

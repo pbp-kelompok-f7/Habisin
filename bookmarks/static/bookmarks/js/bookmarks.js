@@ -1,10 +1,10 @@
 (() => {
   const DEBOUNCE_MS = 400;
   const MESSAGES = {
-    error: "Terjadi kesalahan. Coba lagi.",
-    loading: "Memuat resep…",
-    searchError: "Gagal memuat resep. Coba lagi.",
-    noResults: (query) => `Tidak ada resep untuk "${query}" di ${categoryName}.`,
+    error: "An error occurred. Try again.",
+    loading: "Loading recipes…",
+    searchError: "Failed to load recipes. Try again.",
+    noResults: (query) => `No recipes found for "${query}" in ${categoryName}.`,
   };
   const PAGE_BUTTON_CLASS = "rounded-xl px-4 py-3 bg-background-white border-2 border-border-color font-bold cursor-pointer";
   const CURRENT_PAGE_CLASS = "rounded-xl px-4 py-3 border-2 border-brand-green bg-brand-green text-background font-bold";
@@ -23,8 +23,8 @@
   let deleteTarget = null;
   let removeTarget = null;
 
-  function categoryUrl(template, id) {
-    return template.replace(/0\/([a-z]+)\/$/, `${id}/$1/`);
+  function categoryUrl(id) {
+    return cfg.categoryUrl.replace(/\/0\/$/, `/${id}/`);
   }
 
   function removeRecipeUrl(categoryId, recipeId) {
@@ -37,12 +37,14 @@
     window.location.assign(url);
   }
 
-  async function postJson(url, body = {}) {
+  async function requestJson(method, url, body) {
     const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": cfg.csrf },
-      body: JSON.stringify(body),
+      method,
+      headers: { Accept: "application/json", "Content-Type": "application/json", "X-CSRFToken": cfg.csrf },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
+    // DELETE membalas 204 tanpa body, jadi jangan dibaca sebagai JSON
+    if (response.status === 204) return { ok: true, data: {} };
     const data = await response.json().catch(() => ({}));
     return { ok: response.ok, data };
   }
@@ -59,7 +61,7 @@
   }
 
   function errorMessage(data, field) {
-    return data.errors?.[field]?.[0] || data.error || MESSAGES.error;
+    return data[field]?.[0] || data.non_field_errors?.[0] || data.detail || MESSAGES.error;
   }
 
   function setBusy(button, busy) {
@@ -106,7 +108,7 @@
     }
   });
 
-  function submitName(dialog, url, onSuccess) {
+  function submitName(dialog, method, url, onSuccess) {
     const form = dialog.querySelector("form");
     const submit = form.querySelector('[type="submit"]');
     form.addEventListener("submit", async (event) => {
@@ -115,7 +117,7 @@
       clearErrors(dialog);
       setBusy(submit, true);
       try {
-        const { ok, data } = await postJson(url(), { name: form.elements.name.value });
+        const { ok, data } = await requestJson(method, url(), { name: form.elements.name.value });
         if (ok) return onSuccess(data);
         showError(dialog, "name", errorMessage(data, "name"));
       } catch {
@@ -126,17 +128,17 @@
     });
   }
 
-  submitName(createDialog, () => cfg.createUrl, (data) => goToCategory(data.category.id));
-  submitName(renameDialog, () => categoryUrl(cfg.renameUrl, renameTarget), () => window.location.reload());
+  submitName(createDialog, "POST", () => cfg.categoriesUrl, (data) => goToCategory(data.id));
+  submitName(renameDialog, "PATCH", () => categoryUrl(renameTarget), () => window.location.reload());
 
   deleteDialog.querySelector("[data-confirm-delete-category]").addEventListener("click", async (event) => {
     const button = event.currentTarget;
     setBusy(button, true);
     try {
-      const { ok, data } = await postJson(categoryUrl(cfg.deleteUrl, deleteTarget));
+      const { ok, data } = await requestJson("DELETE", categoryUrl(deleteTarget));
       if (!ok) return showError(deleteDialog, "form", errorMessage(data, "form"));
       // Kalau yang dihapus bukan kategori yang sedang dibuka, cukup muat ulang halaman ini
-      if (deleteTarget === cfg.selectedCategory) goToCategory(data.redirect_category);
+      if (deleteTarget === cfg.selectedCategory) goToCategory(cfg.defaultCategory);
       else window.location.reload();
     } catch {
       showError(deleteDialog, "form", MESSAGES.error);
@@ -150,13 +152,13 @@
     setBusy(button, true);
     try {
       const url = removeRecipeUrl(cfg.selectedCategory, removeTarget.dataset.removeRecipe);
-      const { ok, data } = await postJson(url);
+      const { ok, data } = await requestJson("DELETE", url);
       if (!ok) return showError(removeDialog, "form", errorMessage(data, "form"));
 
-      if (data.recipe_count === 0) return window.location.reload();
-      for (const count of document.querySelectorAll(`[data-count-for="${cfg.selectedCategory}"]`)) {
-        count.textContent = data.recipe_count;
-      }
+      const counters = document.querySelectorAll(`[data-count-for="${cfg.selectedCategory}"]`);
+      const recipeCount = Math.max(0, Number(counters[0]?.textContent) - 1);
+      if (recipeCount === 0) return window.location.reload();
+      for (const count of counters) count.textContent = recipeCount;
       removeDialog.close();
       // Muat ulang halaman hasil yang sama agar pencarian dan pagination tetap sesuai
       loadRecipes(currentQuery, currentPage);
@@ -210,12 +212,12 @@
       field("image").alt = recipe.name;
       field("name").textContent = recipe.name;
       field("ingredients").textContent = recipe.ingredients.join(", ");
-      field("count").textContent = `${recipe.ingredient_count} bahan`;
+      field("count").textContent = `${recipe.ingredient_count} ingredients`;
 
       const remove = card.querySelector("[data-remove-recipe]");
       remove.dataset.removeRecipe = recipe.id;
       remove.dataset.recipeName = recipe.name;
-      remove.setAttribute("aria-label", `Hapus ${recipe.name} dari kategori`);
+      remove.setAttribute("aria-label", `Remove ${recipe.name} from category`);
       return card;
     });
     grid.replaceChildren(...cards);
@@ -245,7 +247,7 @@
     }
 
     const items = [
-      pageButton("‹", data.page - 1, { ariaLabel: "Halaman sebelumnya", disabled: !data.has_previous }),
+      pageButton("‹", data.page - 1, { ariaLabel: "Previous page", disabled: !data.has_previous }),
     ];
     for (const number of data.page_range) {
       if (number === null) {
@@ -257,7 +259,7 @@
         items.push(pageButton(String(number), number, { current: number === data.page }));
       }
     }
-    items.push(pageButton("›", data.page + 1, { ariaLabel: "Halaman berikutnya", disabled: !data.has_next }));
+    items.push(pageButton("›", data.page + 1, { ariaLabel: "Next page", disabled: !data.has_next }));
 
     pagination.replaceChildren(...items);
     pagination.hidden = false;
