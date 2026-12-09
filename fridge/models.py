@@ -22,6 +22,7 @@ class InventoryItem(models.Model):
     amount = models.DecimalField(max_digits=7, decimal_places=2)
     unit = models.CharField(max_length=3, choices=Unit.choices, default=Unit.PCS)
     place = models.CharField(max_length=10, choices=Place.choices, default=Place.FRIDGE)
+    expiry_date = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
