@@ -6,7 +6,8 @@ from urllib.error import URLError
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
-from rest_framework.test import APITestCase
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APIClient, APITestCase
 
 from .models import SavedMeal
 from .openfoodfacts import (
@@ -207,7 +208,7 @@ class SavedMealsDRFAPITests(APITestCase):
         self.other_user = User.objects.create_user(username="other", password="password123")
         self.client.force_authenticate(user=self.user)
 
-    def test_unauthenticated_requests_return_403_json(self):
+    def test_unauthenticated_requests_return_401_json(self):
         self.client.force_authenticate(user=None)
         for url_name in (
             "saved_meals:api_overview",
@@ -216,8 +217,56 @@ class SavedMealsDRFAPITests(APITestCase):
             "saved_meals:api_history_list",
         ):
             response = self.client.get(reverse(url_name))
-            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.status_code, 401)
             self.assertIn("detail", response.json())
+
+    def test_token_authentication_works_across_saved_meals_endpoints(self):
+        token = Token.objects.create(user=self.user)
+        token_client = APIClient()
+        token_client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+
+        create_res = token_client.post(
+            reverse("saved_meals:api_meal_list_create"),
+            {
+                "recipe_name": "Token Soup",
+                "ingredients": "Chicken, Carrot",
+                "cooking_time_minutes": 20,
+                "portions_saved": 2,
+                "calories_kcal": 300,
+                "protein_grams": 20,
+            },
+            format="json",
+        )
+        self.assertEqual(create_res.status_code, 201)
+        meal_id = create_res.json()["meal"]["id"]
+
+        overview_res = token_client.get(reverse("saved_meals:api_overview"))
+        self.assertEqual(overview_res.status_code, 200)
+        self.assertEqual(len(overview_res.json()["saved_meals"]), 1)
+
+        complete_res = token_client.post(
+            reverse("saved_meals:api_mark_meal_done", args=[meal_id]),
+            {"portions_saved": 3, "notes": "Cooked with token"},
+            format="json",
+        )
+        self.assertEqual(complete_res.status_code, 200)
+        self.assertEqual(complete_res.json()["meal"]["status"], "HISTORY")
+        self.assertEqual(complete_res.json()["meal"]["notes"], "Cooked with token")
+
+        patch_res = token_client.patch(
+            reverse("saved_meals:api_history_detail", args=[meal_id]),
+            {"notes": "Updated via token"},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.json()["meal"]["notes"], "Updated via token")
+
+        bad_client = APIClient()
+        bad_client.credentials(HTTP_AUTHORIZATION="Token invalid-token-123")
+        self.assertEqual(
+            bad_client.get(reverse("saved_meals:api_overview")).status_code,
+            401,
+        )
 
     def test_overview_and_filters_purge_legacy_seeds(self):
         SavedMeal.objects.create(
@@ -437,6 +486,37 @@ class SavedMealsDRFAPITests(APITestCase):
         self.assertEqual(res_fresh.status_code, 200)
         fresh_saved.refresh_from_db()
         self.assertEqual(fresh_saved.status, "HISTORY")
+
+        # 4. Completing with custom portions_saved and notes rescales nutrition & persists notes
+        custom_done = SavedMeal.objects.create(
+            user=self.user,
+            recipe_name="Honey Chicken",
+            portions_saved=2,
+            ingredients_saved_kg=0.4,
+            calories_kcal=400,
+            protein_grams=24,
+            status="SAVED",
+        )
+        bad_portions = self.client.post(
+            reverse("saved_meals:api_mark_meal_done", args=[custom_done.id]),
+            {"portions_saved": 0},
+            format="json",
+        )
+        self.assertEqual(bad_portions.status_code, 400)
+
+        res_with_body = self.client.post(
+            reverse("saved_meals:api_mark_meal_done", args=[custom_done.id]),
+            {"portions_saved": 4, "notes": "Great!"},
+            format="json",
+        )
+        self.assertEqual(res_with_body.status_code, 200)
+        completed_meal = res_with_body.json()["meal"]
+        self.assertEqual(completed_meal["status"], "HISTORY")
+        self.assertEqual(completed_meal["portions_saved"], 4)
+        self.assertEqual(completed_meal["ingredients_saved_kg"], 0.8)
+        self.assertEqual(completed_meal["calories_kcal"], 800)
+        self.assertEqual(completed_meal["protein_grams"], 48)
+        self.assertEqual(completed_meal["notes"], "Great!")
 
     def test_history_list_patch_scaling_and_delete(self):
         history_meal = SavedMeal.objects.create(
