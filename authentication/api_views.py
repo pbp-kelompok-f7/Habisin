@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .forms import LoginForm, RegisterForm
-from .profile_forms import ProfileForm
+from .profile_forms import ForgotPasswordForm, ProfileForm
 
 
 def errors_of(form):
@@ -16,13 +16,19 @@ def errors_of(form):
 def profile_data(request, user):
     profile = getattr(user, "profile", None)
     photo = getattr(profile, "photo", None)
+    photo_url = None
+    if photo:
+        try:
+            photo_url = request.build_absolute_uri(photo.url)
+        except Exception:
+            photo_url = None
     return {
         "name": user.get_full_name() or user.username,
         "username": user.username,
         "email": user.email,
-        "photo": request.build_absolute_uri(photo.url) if photo else None,
+        "photo": photo_url,
         "since": user.date_joined.year,
-        "meals_made": 0,  # TODO: ganti dengan data asli kalau sudah ada modelnya
+        "meals_made": 0,
     }
 
 
@@ -61,6 +67,7 @@ class LogoutAPIView(APIView):
 
 
 class ProfileAPIView(APIView):
+    authentication_classes = (TokenAuthentication, *APIView.authentication_classes)
     permission_classes = [IsAuthenticated]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
@@ -68,8 +75,21 @@ class ProfileAPIView(APIView):
         return Response(profile_data(request, request.user))
 
     def patch(self, request):
-        form = ProfileForm(request.data, request.FILES)
+        form = ProfileForm(request.data, request.FILES, user=request.user)
         if not form.is_valid():
             return Response({"errors": errors_of(form)}, status=400)
         form.save(request.user)
         return Response(profile_data(request, request.user))
+
+
+class ForgotPasswordAPIView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        form = ForgotPasswordForm(request.data)
+        if not form.is_valid():
+            return Response({"errors": errors_of(form)}, status=400)
+        user = form.save()
+        Token.objects.filter(user=user).delete()
+        return Response({"detail": "Password has been reset."})
