@@ -49,6 +49,9 @@ def comment_section_context(request, recipe_id):
 def add_comment(request, recipe_id):
     form = CommentForm(request.POST)
     if form.is_valid():
+        content = form.cleaned_data["content"]
+        if Comment.objects.filter(recipe_id=recipe_id, user=request.user, content=content).exists():
+            return redirect(recipe_url(recipe_id))
         comment = form.save(commit=False)
         comment.recipe_id = recipe_id
         comment.user = request.user
