@@ -18,6 +18,7 @@ urlpatterns = [
     path("api/meals-planner/", include("meals_planner.api_urls")),
     path("api/discovery/", include("discovery.api_urls")),
     path("api/bookmarks/", include("bookmarks.api_urls")),
+    path("api/comments/", include("comments.api_urls")),
     re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT}),
 ]
 
